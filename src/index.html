@@ -45,7 +45,7 @@
     L = q || (/^(ko|en|ja|zh-CN|zh-TW|fr|es)$/.test(saved || "") ? saved : auto);
   } catch (e) {}
   window.BARAM_LANG = L;
-  if (L !== "ko") document.write('<script src="/i18n/' + L + '.js?v=19"><\/script>');
+  if (L !== "ko") document.write('<script src="/i18n/' + L + '.js?v=20"><\/script>');
 })();
 </script>
 <style>
@@ -4238,7 +4238,7 @@ function starToPlace(s, lat, lng) {
     lat: s.lat || null, lng: s.lng || null,
     image: toHttps(s.image) || null, imageLarge: toHttps(s.image) || null,
     typeId: s.typeId, area: null, searchName: s.tour || s.name.replace(/\s*\(.*\)$/, ""),
-    star: { id: s.id, who: s.star, desc: s.desc, src: s.src, url: s.url },
+    star: { id: s.id, who: s.star, desc: s.desc, src: s.src, url: s.url, credit: s.credit || "" }, // credit: 사진 보내 주신 분 별명
   };
 }
 async function fetchStarNearby({ lat, lng, spotName }) {
@@ -4291,6 +4291,18 @@ function StarInfo({ place }) {
       </a>
       <p className="text-[10px] text-[#A6987F] mt-1">{tr("기사·지자체·책 자료로 확인한 공개 장소예요. 소속사 공식 정보가 아니에요.")}</p>
     </div>
+    {!place.image && (
+      <div className="mt-2">
+        <a
+          href={photoShareHref(place)}
+          className="block text-center rounded-lg py-2 text-xs font-bold"
+          style={{ border: `1.5px dashed ${STAR_COLOR}`, color: STAR_COLOR }}
+        >
+          {tr("📷 다녀오셨나요? 사진 보내 주기")}
+        </a>
+        <p className="text-[10px] text-[#A6987F] mt-1">{tr("메일 앱이 열려요. 고른 사진만 보내 주신 분 별명과 함께 올려요.")}</p>
+      </div>
+    )}
     </div>
   );
 }
@@ -5817,6 +5829,27 @@ function reportProblemHref({ spotName = "", placeName = "", placeAddr = "" } = {
   return `mailto:${REPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+// 사진 없는 STAR 장소: 다녀온 분이 메일로 사진을 보내 주면 형이 골라 올린다 (2026-12-08 형 결정).
+// 앱에서 바로 올리는 것이 아니라 보내는 분의 메일 앱을 여는 것뿐이라 서버는 없다.
+function photoShareHref(place) {
+  const subject = `[BARAM 사진] ${place.name}`;
+  const body = [
+    tr("다녀온 장소 사진을 이 메일에 붙여 주세요."),
+    "",
+    tr("사진 아래에 표시할 이름(별명):"),
+    "",
+    "",
+    tr("---- 보내기 전에 확인해 주세요 ----"),
+    tr("· 내가 직접 찍은 사진이에요."),
+    tr("· 다른 사람 얼굴, 차 번호판, 스타 사진·포스터가 크게 나오지 않은 장소 사진이에요."),
+    tr("· 이 사진을 BARAM 앱과 BARAM 유튜브에 무료로 써도 좋아요. 내려 달라고 하면 내려 드려요."),
+    tr("이 메일을 보내면 위 내용에 동의한 것으로 알게요. 모든 사진이 올라가지는 않아요."),
+    "",
+    tr("장소: {name}", { name: place.address ? `${place.name} (${place.address})` : place.name }),
+  ].join("\n");
+  return `mailto:${REPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 // mood: 지금 여행지 테마 → 장소 이름 색 (감성 남색 / 활기 빨강, 결과 카드의 여행지 이름과 같은 색)
 function PlaceDetailSheet({ place, mood, onClose }) {
   useBodyScrollLock();
@@ -5833,7 +5866,8 @@ function PlaceDetailSheet({ place, mood, onClose }) {
 
   const d = state.status === "success" ? state.data : null;
   // 사진: 받아 온 사진 목록, 없으면 카드에 있던 사진
-  const photos = d && d.images && d.images.length > 0
+  const sentBy = place.star && place.star.credit; // 이용자가 보내 준 사진
+  const photos = sentBy && place.image ? [place.image] : d && d.images && d.images.length > 0
     ? d.images.map((im) => toHttps(im.url))
     : [toHttps(d && d.firstimage) || place.imageLarge || place.image].filter(Boolean);
   const overview = cleanTourText(d && d.overview);
@@ -5877,6 +5911,7 @@ function PlaceDetailSheet({ place, mood, onClose }) {
           </div>
           {photos.length > 1 && <p className="text-[11px] font-bold text-[#2F6E68] mt-1">{tr("📷 사진 {n}장 · 옆으로 넘겨 보세요 →", { n: photos.length })}</p>}
           {d && d.photoCredit && <p className="text-[10px] text-[#A6987F] mt-0.5">{tr("사진: {who}", { who: d.photoCredit })}</p>}
+          {sentBy && <p className="text-[10px] text-[#A6987F] mt-0.5">{tr("사진: {who}님 제공", { who: sentBy })}</p>}
           <p className="text-[11px] text-[#6B5F4F] mt-1.5">{(LANG !== "ko" && place.enAddr) || (d && d.addr1) || place.address || place.location}</p>
 
           {state.status === "loading" && (
@@ -6053,6 +6088,16 @@ function PlaceCard({ place, emoji }) {
           className="w-14 h-14 rounded-md object-cover shrink-0"
           onError={(e) => retryLargeImage(e, place.imageLarge, () => setImageBroken(true))}
         />
+      ) : place.star && !place.image ? (
+        <a
+          href={photoShareHref(place)}
+          onClick={(e) => e.stopPropagation()}
+          className="w-14 h-14 rounded-md shrink-0 flex items-center justify-center text-center font-bold"
+          style={{ flexDirection: "column", border: `1.5px dashed ${STAR_COLOR}`, background: `${STAR_COLOR}14`, color: STAR_COLOR, fontSize: 9, lineHeight: 1.2, wordBreak: "keep-all", padding: 2 }}
+        >
+          <span style={{ fontSize: 17 }}>📷</span>
+          {tr("사진 보내기")}
+        </a>
       ) : (
         <span className="w-14 h-14 rounded-md shrink-0 flex items-center justify-center text-xl" style={{ background: "#F3E6C4" }}>
           {emoji}
